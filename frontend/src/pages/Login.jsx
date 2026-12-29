@@ -1,20 +1,12 @@
 import { useState } from "react";
 import API from "../services/api";
-import { ThemeToggle } from "../components/ThemeToggle";
 
 function Login({ setPage }) {
-  const [form, setForm] = useState({
-    email: "",
-    password: "",
-  });
-
+  const [form, setForm] = useState({ email: "", password: "" });
   const [message, setMessage] = useState("");
 
   function handleChange(e) {
-    setForm({
-      ...form,
-      [e.target.name]: e.target.value,
-    });
+    setForm({ ...form, [e.target.name]: e.target.value });
   }
 
   async function handleLogin(e) {
@@ -32,7 +24,6 @@ function Login({ setPage }) {
 
       localStorage.setItem("token", token);
       localStorage.setItem("user", JSON.stringify(user));
-
       setPage("chat");
     } catch (error) {
       const msg =
@@ -45,79 +36,87 @@ function Login({ setPage }) {
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-theme-corner">
-        <ThemeToggle />
-      </div>
-      <div className="auth-shell">
-        <header className="auth-brand-block">
-          <span className="auth-logo-mark" aria-hidden />
-          <span className="auth-logo-text">ConnectX</span>
-        </header>
+    <main
+      className="min-h-screen flex items-center justify-center p-6 bg-white text-black"
+      aria-labelledby="auth-login-title"
+    >
+      <div className="w-full max-w-sm">
+        <div className="flex items-center gap-2.5 mb-8">
+          <div className="w-9 h-9 rounded-lg bg-[#0044FF] text-white flex items-center justify-center font-black text-lg">
+            X
+          </div>
+          <span className="text-xl font-bold tracking-tight">ConnectX</span>
+        </div>
 
-        <main className="auth-card" aria-labelledby="auth-login-title">
-          <h1 id="auth-login-title" className="auth-heading">
-            Sign in
-          </h1>
-          <p className="auth-sub">Welcome back — use your account email.</p>
+        <h1 id="auth-login-title" className="text-3xl font-black tracking-tight mb-1.5">
+          Sign in
+        </h1>
+        <p className="text-sm font-medium text-neutral-600 mb-7">
+          Welcome back. Enter your email and password.
+        </p>
 
-          <form className="auth-form" onSubmit={handleLogin} noValidate>
-            <div className="auth-field">
-              <label htmlFor="login-email" className="auth-label">
-                Email
-              </label>
-              <input
-                id="login-email"
-                type="email"
-                name="email"
-                className="auth-input"
-                placeholder="you@example.com"
-                autoComplete="email"
-                value={form.email}
-                onChange={handleChange}
-              />
-            </div>
+        <form className="space-y-4" onSubmit={handleLogin} noValidate>
+          <div>
+            <label htmlFor="login-email" className="block text-sm font-semibold mb-1.5">
+              Email
+            </label>
+            <input
+              id="login-email"
+              type="email"
+              name="email"
+              className="w-full rounded-lg border border-neutral-300 bg-white text-black px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#0044FF] focus:border-[#0044FF]"
+              placeholder="you@example.com"
+              autoComplete="email"
+              value={form.email}
+              onChange={handleChange}
+            />
+          </div>
 
-            <div className="auth-field">
-              <label htmlFor="login-password" className="auth-label">
-                Password
-              </label>
-              <input
-                id="login-password"
-                type="password"
-                name="password"
-                className="auth-input"
-                placeholder="••••••••"
-                autoComplete="current-password"
-                value={form.password}
-                onChange={handleChange}
-              />
-            </div>
+          <div>
+            <label htmlFor="login-password" className="block text-sm font-semibold mb-1.5">
+              Password
+            </label>
+            <input
+              id="login-password"
+              type="password"
+              name="password"
+              className="w-full rounded-lg border border-neutral-300 bg-white text-black px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#0044FF] focus:border-[#0044FF]"
+              placeholder="Enter your password"
+              autoComplete="current-password"
+              value={form.password}
+              onChange={handleChange}
+            />
+          </div>
 
-            <button type="submit" className="auth-submit">
-              Continue
-            </button>
-
-            {message ? (
-              <p className="auth-error" role="alert">
-                {message}
-              </p>
-            ) : null}
-          </form>
-
-          <p className="auth-footer">
-            New here?{" "}
-            <button
-              type="button"
-              className="auth-text-btn"
-              onClick={() => setPage("signup")}
+          {message ? (
+            <p
+              className="rounded-lg bg-[#E11D48] text-white px-4 py-2.5 text-sm font-semibold"
+              role="alert"
             >
-              Create an account
-            </button>
-          </p>
-        </main>
+              {message}
+            </p>
+          ) : null}
+
+          <button
+            type="submit"
+            className="w-full rounded-lg bg-[#0044FF] text-white py-2.5 text-sm font-bold hover:bg-black transition-colors cursor-pointer"
+          >
+            Sign in
+          </button>
+        </form>
+
+        <p className="mt-7 text-sm font-medium text-center text-neutral-600">
+          Don&apos;t have an account?{" "}
+          <button
+            type="button"
+            className="font-bold text-[#0044FF] hover:underline cursor-pointer"
+            onClick={() => setPage("signup")}
+          >
+            Create account
+          </button>
+        </p>
       </div>
-    </div>
+    </main>
   );
 }
 

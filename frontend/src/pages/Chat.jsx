@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import API from "../services/api";
-import { ThemeToggle } from "../components/ThemeToggle";
 
 function websocketUrl() {
   const raw = import.meta.env.VITE_WS_URL;
@@ -29,12 +28,10 @@ function readStoredUser() {
 
 function senderKey(sender) {
   if (sender == null) return "";
-
   if (typeof sender === "object") {
     const id = sender._id ?? sender.id;
     if (id != null) return String(id);
   }
-
   return String(sender);
 }
 
@@ -61,8 +58,10 @@ function normalizeWsMessage(data, peerUserId) {
   };
 }
 
-function format12Hour(isoOrDate) {
-  const d = new Date(isoOrDate);
+function getMessageDisplayTime(msg) {
+  const raw = msg.createdAt ?? msg.updatedAt ?? msg._localSentAt;
+  if (raw == null) return null;
+  const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return null;
   return d.toLocaleTimeString("en-US", {
     hour: "numeric",
@@ -71,30 +70,23 @@ function format12Hour(isoOrDate) {
   });
 }
 
-/** createdAt / updatedAt from API, or _localSentAt for optimistic sends; 10:45 PM style */
-function getMessageDisplayTime(msg) {
-  const raw = msg.createdAt ?? msg.updatedAt ?? msg._localSentAt;
-  if (raw == null) return null;
-  return format12Hour(raw);
-}
-
 function Chat({ setPage }) {
   const socketRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const selectedUserRef = useRef(null);
 
   const [currentUser] = useState(readStoredUser);
-
   const [users, setUsers] = useState([]);
   const [selectedUser, setSelectedUser] = useState(null);
-  selectedUserRef.current = selectedUser;
-
   const [searchQuery, setSearchQuery] = useState("");
-
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState([]);
   const [onlineUsers, setOnlineUsers] = useState([]);
   const [typingUser, setTypingUser] = useState(null);
+
+  useEffect(() => {
+    selectedUserRef.current = selectedUser;
+  }, [selectedUser]);
 
   const myId = senderKey(currentUser?._id);
 
@@ -119,7 +111,6 @@ function Chat({ setPage }) {
     }
 
     let cancelled = false;
-
     (async () => {
       try {
         const res = await API.get("/users");
@@ -135,15 +126,9 @@ function Chat({ setPage }) {
   }, [currentUser?._id, setPage]);
 
   useEffect(() => {
-    if (!selectedUser?._id) {
-      setMessages([]);
-      return;
-    }
-
-    setTypingUser(null);
+    if (!selectedUser?._id) return;
 
     let cancelled = false;
-
     (async () => {
       try {
         const res = await API.get(`/chat/messages/${selectedUser._id}`);
@@ -159,9 +144,7 @@ function Chat({ setPage }) {
   }, [selectedUser?._id]);
 
   useEffect(() => {
-    if (!currentUser?._id) {
-      return;
-    }
+    if (!currentUser?._id) return;
 
     const wsUrl = websocketUrl();
     if (!wsUrl) {
@@ -249,32 +232,37 @@ function Chat({ setPage }) {
     };
   }, [currentUser?._id, setPage]);
 
+  function selectContact(u) {
+    if (selectedUser && senderKey(selectedUser._id) === senderKey(u._id)) return;
+    setSelectedUser(u);
+    setMessages([]);
+    setTypingUser(null);
+  }
+
   function sendMessage() {
     if (!message.trim() || !selectedUser?._id) return;
     const ws = socketRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
 
     const receiverId = String(selectedUser._id);
+    const text = message.trim();
 
     ws.send(
       JSON.stringify({
         type: "send_message",
         receiverId,
-        message: message.trim(),
+        message: text,
       })
     );
 
-    const clientKey = `c_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-
     const stamp = new Date().toISOString();
-
     setMessages((prev) => [
       ...prev,
       {
-        _clientKey: clientKey,
+        _clientKey: `c_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
         sender: myId,
         receiver: receiverId,
-        message: message.trim(),
+        message: text,
         createdAt: stamp,
         _localSentAt: stamp,
       },
@@ -285,31 +273,18 @@ function Chat({ setPage }) {
 
   function handleTyping(e) {
     setMessage(e.target.value);
-
     if (!selectedUser?._id) return;
 
     const ws = socketRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
 
     const receiverId = String(selectedUser._id);
-
-    ws.send(
-      JSON.stringify({
-        type: "typing",
-        receiverId,
-      })
-    );
+    ws.send(JSON.stringify({ type: "typing", receiverId }));
 
     clearTimeout(typingTimeoutRef.current);
-
     typingTimeoutRef.current = setTimeout(() => {
       if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) return;
-      socketRef.current.send(
-        JSON.stringify({
-          type: "stop_typing",
-          receiverId,
-        })
-      );
+      socketRef.current.send(JSON.stringify({ type: "stop_typing", receiverId }));
     }, 1000);
   }
 
@@ -330,121 +305,191 @@ function Chat({ setPage }) {
 
   if (!currentUser) {
     return (
-      <div className="auth-page">
-        <div className="auth-shell">
-          <p className="auth-error auth-session-notice" role="status">
-            Invalid or missing session. Returning to login…
-          </p>
-        </div>
+      <div className="min-h-screen bg-white text-black flex items-center justify-center p-4">
+        <p className="rounded-lg bg-[#E11D48] text-white px-5 py-3 text-sm font-semibold" role="status">
+          Invalid or missing session. Returning to login…
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="cx-app">
-      <aside className="cx-sidebar" aria-label="Contacts and search">
-        <header className="cx-sidebar-top">
-          <h1 className="cx-brand">ConnectX</h1>
-          <div className="cx-sidebar-actions">
-            <ThemeToggle />
-            <button type="button" className="cx-logout" onClick={logout}>
-              Log out
-            </button>
+    <div className="h-screen flex flex-col md:flex-row bg-white text-black overflow-hidden">
+      <aside
+        className="w-full md:w-80 md:shrink-0 bg-white border-b md:border-b-0 md:border-r border-neutral-200 flex flex-col max-h-[42vh] md:max-h-none"
+        aria-label="Contacts and search"
+      >
+        <header className="px-4 h-[64px] flex items-center gap-2.5 border-b border-neutral-200 flex-none">
+          <div className="w-8 h-8 rounded-lg bg-[#0044FF] text-white flex items-center justify-center font-black text-sm">
+            X
           </div>
+          <h1 className="text-lg font-bold tracking-tight">ConnectX</h1>
         </header>
 
-        <p className="cx-me-line">
-          <span className="cx-me-label">Logged in as</span>
-          <span className="cx-me-name">{currentUser.name}</span>
-        </p>
-
-        <div className="cx-search-wrap">
-          <span className="cx-search-icon" aria-hidden>
-            ⌕
-          </span>
+        <div className="p-3 shrink-0">
           <input
             type="search"
-            className="cx-search-input"
-            placeholder="Search by name or email"
+            className="w-full rounded-lg bg-neutral-100 text-black placeholder:text-neutral-500 px-3.5 py-2 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0044FF]"
+            placeholder="Search contacts..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             autoComplete="off"
           />
         </div>
 
-        <ul className="cx-user-list">
-          {filteredUsers.map((u) => {
-            const idKey = senderKey(u._id);
-            const selected = selectedUser && senderKey(selectedUser._id) === idKey;
-            const online = isOnline(u._id);
-            return (
-              <li key={idKey}>
-                <button
-                  type="button"
-                  className={`cx-user-card${selected ? " cx-user-card--active" : ""}`}
-                  onClick={() => setSelectedUser(u)}
-                >
-                  <div className="cx-user-card-avatar" aria-hidden>
-                    {String(u.name ?? "?").charAt(0).toUpperCase()}
-                    <span
-                      className={`cx-presence-dot${online ? " cx-presence-dot--on" : " cx-presence-dot--off"}`}
-                      title={online ? "Online" : "Offline"}
-                    />
-                  </div>
-                  <div className="cx-user-card-main">
-                    <div className="cx-user-card-row">
-                      <span className="cx-user-card-name">{u.name}</span>
+        <div className="px-4 pb-2 text-[11px] font-bold uppercase tracking-wider text-neutral-500 shrink-0">
+          People ({filteredUsers.length})
+        </div>
+
+        <ul className="flex-1 overflow-y-auto px-2 pb-2 space-y-1">
+          {filteredUsers.length === 0 ? (
+            <li className="px-3 py-6 text-center text-xs font-medium text-neutral-500">
+              No contacts found
+            </li>
+          ) : (
+            filteredUsers.map((u) => {
+              const idKey = senderKey(u._id);
+              const selected = selectedUser && senderKey(selectedUser._id) === idKey;
+              const online = isOnline(u._id);
+              return (
+                <li key={idKey}>
+                  <button
+                    type="button"
+                    className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-3 transition-colors cursor-pointer ${
+                      selected
+                        ? "bg-[#0044FF] text-white"
+                        : "bg-white text-black hover:bg-neutral-100"
+                    }`}
+                    onClick={() => selectContact(u)}
+                  >
+                    <div className="relative shrink-0">
+                      <div
+                        className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm ${
+                          selected
+                            ? "bg-white text-[#0044FF]"
+                            : "bg-[#0A0A0A] text-white"
+                        }`}
+                      >
+                        {String(u.name ?? "?").charAt(0).toUpperCase()}
+                      </div>
+                      {online ? (
+                        <span
+                          className={`w-3 h-3 rounded-full bg-[#16A34A] border-2 absolute bottom-0 right-0 ${
+                            selected ? "border-[#0044FF]" : "border-white"
+                          }`}
+                          title="Online"
+                        />
+                      ) : null}
                     </div>
-                    <span className="cx-user-card-email">{u.email}</span>
-                    <span className="cx-user-card-preview">Tap to chat · messages appear here</span>
-                  </div>
-                </button>
-              </li>
-            );
-          })}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold truncate">{u.name}</span>
+                        {online ? (
+                          <span
+                            className={`text-[10px] font-bold uppercase shrink-0 ${
+                              selected ? "text-white" : "text-[#16A34A]"
+                            }`}
+                          >
+                            Online
+                          </span>
+                        ) : null}
+                      </div>
+                      <div
+                        className={`text-xs truncate ${
+                          selected ? "text-white" : "text-neutral-500"
+                        }`}
+                      >
+                        {u.email}
+                      </div>
+                    </div>
+                  </button>
+                </li>
+              );
+            })
+          )}
         </ul>
+
+        <footer className="px-4 h-[68px] border-t border-neutral-200 flex items-center justify-between gap-3 flex-none bg-white">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-[#0044FF] text-white flex items-center justify-center text-xs font-black shrink-0">
+              {String(currentUser.name ?? "?").charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold truncate leading-tight">
+                {currentUser.name}
+              </div>
+              <div className="text-[11px] font-medium text-neutral-500 truncate leading-tight">
+                {currentUser.email}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="rounded-lg border border-[#E11D48] text-[#E11D48] px-2.5 py-1.5 text-xs font-bold hover:bg-[#E11D48] hover:text-white transition-colors shrink-0 cursor-pointer"
+            onClick={logout}
+          >
+            Log out
+          </button>
+        </footer>
       </aside>
 
-      <section className="cx-chat" aria-label="Conversation">
-        <header className="cx-chat-header">
+      <section className="flex-1 flex flex-col min-w-0 min-h-0 bg-white" aria-label="Conversation">
+        <header className="h-[64px] border-b border-neutral-200 px-6 flex items-center justify-between gap-4 bg-white flex-none">
           {selectedUser ? (
             <>
-              <div className="cx-chat-header-peer">
-                <div className="cx-chat-header-avatar" aria-hidden>
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-full shrink-0 bg-[#0A0A0A] text-white flex items-center justify-center font-bold text-sm">
                   {String(selectedUser.name ?? "?").charAt(0).toUpperCase()}
                 </div>
-                <div className="cx-chat-header-text">
-                  <h2 className="cx-chat-header-name">{selectedUser.name}</h2>
-                  <p className={`cx-chat-header-status${isOnline(selectedUser._id) ? " cx-chat-header-status--online" : ""}`}>
-                    {isOnline(selectedUser._id) ? "Online" : "Offline"}
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold truncate leading-tight">{selectedUser.name}</h2>
+                  <p className="flex items-center gap-1.5 text-xs font-semibold leading-tight mt-0.5">
+                    <span
+                      className={`w-2 h-2 rounded-full inline-block ${
+                        isOnline(selectedUser._id) ? "bg-[#16A34A]" : "bg-neutral-400"
+                      }`}
+                    />
+                    <span
+                      className={
+                        isOnline(selectedUser._id) ? "text-[#16A34A]" : "text-neutral-500"
+                      }
+                    >
+                      {isOnline(selectedUser._id) ? "Online" : "Offline"}
+                    </span>
                   </p>
                 </div>
               </div>
               {typingUser ? (
-                <div className="cx-typing-indicator" role="status">
-                  <span className="cx-typing-dots" aria-hidden>
-                    <span />
-                    <span />
-                    <span />
-                  </span>
-                  <span>{selectedUser.name} is typing…</span>
-                </div>
-              ) : (
-                <div className="cx-typing-placeholder" aria-hidden />
-              )}
+                <span
+                  className="rounded-full bg-[#0044FF] text-white px-3 py-1 text-xs font-semibold shrink-0"
+                  role="status"
+                >
+                  Typing...
+                </span>
+              ) : null}
             </>
           ) : (
-            <div className="cx-chat-header-empty">
-              <h2 className="cx-chat-header-name">Welcome to ConnectX</h2>
-              <p className="cx-chat-header-status">Pick a conversation to start messaging</p>
+            <div className="min-w-0">
+              <h2 className="text-base font-bold">Messages</h2>
+              <p className="text-xs font-medium text-neutral-500">
+                Select a contact to start chatting
+              </p>
             </div>
           )}
         </header>
 
-        <div className="cx-messages">
+        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-4 bg-white">
           {!selectedUser ? (
-            <div className="cx-empty-chat">
-              <p>Select a contact from the list</p>
+            <div className="h-full flex items-center justify-center">
+              <div className="text-center max-w-xs space-y-2">
+                <div className="w-12 h-12 rounded-2xl bg-[#0044FF] text-white font-black text-xl flex items-center justify-center mx-auto">
+                  X
+                </div>
+                <p className="text-lg font-bold">No conversation selected</p>
+                <p className="text-sm font-medium text-neutral-500">
+                  Pick a contact on the left to start chatting.
+                </p>
+              </div>
             </div>
           ) : (
             messages.map((msg, index) => {
@@ -461,43 +506,47 @@ function Chat({ setPage }) {
               return (
                 <div
                   key={rowKey}
-                  className={`cx-msg-row${mine ? " cx-msg-row--mine" : " cx-msg-row--other"}`}
+                  className={`flex flex-col ${mine ? "items-end" : "items-start"}`}
                 >
-                  <div className={`cx-bubble${mine ? " cx-bubble--mine" : " cx-bubble--other"}`}>
-                    <p className="cx-bubble-text">{msg.message}</p>
-                    {displayTime ? (
-                      <time
-                        className="cx-bubble-time"
-                        {...(dateTimeAttr ? { dateTime: String(dateTimeAttr) } : {})}
-                      >
-                        {displayTime}
-                      </time>
-                    ) : null}
+                  <div
+                    className={`max-w-[72%] px-4 py-2.5 text-sm font-medium rounded-2xl ${
+                      mine
+                        ? "bg-[#0044FF] text-white rounded-br-sm"
+                        : "bg-[#0A0A0A] text-white rounded-bl-sm"
+                    }`}
+                  >
+                    <p className="whitespace-pre-wrap break-words">{msg.message}</p>
                   </div>
+                  {displayTime ? (
+                    <time
+                      className="text-[11px] font-medium text-neutral-500 mt-1 px-1"
+                      {...(dateTimeAttr ? { dateTime: String(dateTimeAttr) } : {})}
+                    >
+                      {displayTime}
+                    </time>
+                  ) : null}
                 </div>
               );
             })
           )}
         </div>
 
-        <footer className="cx-composer">
-          <div className="cx-composer-inner">
-            <div className="cx-composer-input-wrap">
-              <input
-                type="text"
-                className="cx-composer-input"
-                placeholder={selectedUser ? "Type a message" : "Select a chat to type"}
-                disabled={!selectedUser}
-                value={message}
-                onChange={handleTyping}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") sendMessage();
-                }}
-              />
-            </div>
+        <footer className="h-[68px] border-t border-neutral-200 px-5 flex items-center bg-white flex-none">
+          <div className="flex gap-3 w-full">
+            <input
+              type="text"
+              className="flex-1 rounded-xl bg-neutral-100 text-black placeholder:text-neutral-500 px-4 py-2.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0044FF] disabled:cursor-not-allowed"
+              placeholder={selectedUser ? "Write a message..." : "Select a contact to message"}
+              disabled={!selectedUser}
+              value={message}
+              onChange={handleTyping}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") sendMessage();
+              }}
+            />
             <button
               type="button"
-              className="cx-composer-send"
+              className="rounded-xl bg-[#0044FF] text-white px-6 py-2.5 text-sm font-bold hover:bg-black transition-colors disabled:bg-neutral-300 disabled:text-neutral-500 cursor-pointer disabled:cursor-not-allowed"
               onClick={sendMessage}
               disabled={!selectedUser}
               aria-label="Send message"
